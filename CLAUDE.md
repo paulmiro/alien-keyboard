@@ -9,10 +9,10 @@ updates; not pure CI/docs/test tweaks), publish a new version:
 1. Bump `appVersionName` (semver: patch for fixes, minor for features) **and** increase
    `appVersionCode` by 1 in `gradle.properties`.
 2. Commit the bump (it can be part of the change's commit) and push `main`.
-3. Tag and push the tag: `git tag v<appVersionName> && git push origin v<appVersionName>`.
-4. Check that the Release workflow run succeeded.
+3. The Release workflow then publishes `v<appVersionName>`; it creates the tag itself
+   (cloud sessions can't push tags). Check that its run succeeded.
 
-The Release workflow refuses tags that don't match `appVersionName`. Signing uses the
+Pushes to `main` without a version bump publish nothing (that release already exists). Signing uses the
 repository secrets `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PASSWORD`,
 `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`; never change the signing key.
 
