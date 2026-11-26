@@ -75,7 +75,8 @@ git add third_party/xingyu
 ## Releases (Obtainium)
 
 Pushing a tag `v*` builds a signed APK and publishes it as a GitHub release. Point
-Obtainium at this repository. Signing needs four repository secrets:
+Obtainium at this repository. The version lives in `gradle.properties` (`appVersionName`,
+`appVersionCode`); the tag must be `v<appVersionName>`. Signing needs four repository secrets:
 
 | Secret | Value |
 |---|---|
