@@ -195,7 +195,7 @@ internal fun KeyGrid(count: Int, columns: Int, keyHeight: Dp, modifier: Modifier
 @Composable
 private fun MainPage(c: KeyboardController, lexicon: Lexicon, layout: KeyboardLayout, m: Metrics, haptics: (Boolean) -> Unit) {
     val keys = layout.page(KeyboardLayout.MAIN)?.keys.orEmpty()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
         KeyGrid(keys.size, m.columns, m.keyHeight) { i, mod ->
             val k = keys[i]
             val word = k.glyph?.let { lexicon[it] }

@@ -61,6 +61,13 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("test.out", layout.buildDirectory.dir("test-out").get().asFile.absolutePath)
+            // Robolectric runs offline; Gradle fetches its Android runtime jar (see robolectricRuntime).
+            it.systemProperty("robolectric.offline", "true")
+            it.systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+            it.dependsOn(copyRobolectricRuntime)
+        }
     }
 }
 
@@ -69,6 +76,12 @@ kotlin {
 }
 
 val coreTool: Configuration by configurations.creating
+val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
+val robolectricDir = layout.buildDirectory.dir("robolectric-runtime")
+val copyRobolectricRuntime by tasks.registering(Copy::class) {
+    from(robolectricRuntime)
+    into(robolectricDir)
+}
 
 dependencies {
     implementation(project(":core"))
@@ -88,6 +101,11 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+    robolectricRuntime("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
 }
 
 /** Verifies the Xingyu data and converts it into the binary lexicon asset bundled with the app. */
