@@ -4,7 +4,7 @@ import android.content.Context
 import de.paulmiro.alienkeyboard.core.data.Lexicon
 import de.paulmiro.alienkeyboard.core.data.LexiconCodec
 
-/** Loads the bundled lexicon asset once per process. */
+/** Loads the bundled lexicon asset once per process. Throws if the asset is missing or broken. */
 object LexiconStore {
     private const val ASSET = "lexicon.bin"
 

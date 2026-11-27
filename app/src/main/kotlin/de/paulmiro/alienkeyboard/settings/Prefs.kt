@@ -3,34 +3,35 @@ package de.paulmiro.alienkeyboard.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import de.paulmiro.alienkeyboard.util.guard
 
 /** User settings and usage history. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var spoilerMode: Boolean
-        get() = sp.getBoolean(SPOILER_MODE, false)
+        get() = bool(SPOILER_MODE, false)
         set(v) = sp.edit { putBoolean(SPOILER_MODE, v) }
 
     /** Cells per line in the sent image (and the compose strip). */
     var lineWidth: Int
-        get() = sp.getInt(LINE_WIDTH, DEFAULT_LINE_WIDTH)
+        get() = int(LINE_WIDTH, DEFAULT_LINE_WIDTH).coerceIn(MIN_LINE_WIDTH, MAX_LINE_WIDTH)
         set(v) = sp.edit { putInt(LINE_WIDTH, v.coerceIn(MIN_LINE_WIDTH, MAX_LINE_WIDTH)) }
 
     var keysPerRow: Int
-        get() = sp.getInt(KEYS_PER_ROW, DEFAULT_KEYS_PER_ROW)
+        get() = int(KEYS_PER_ROW, DEFAULT_KEYS_PER_ROW).coerceIn(MIN_KEYS_PER_ROW, MAX_KEYS_PER_ROW)
         set(v) = sp.edit { putInt(KEYS_PER_ROW, v.coerceIn(MIN_KEYS_PER_ROW, MAX_KEYS_PER_ROW)) }
 
     var includeFanMade: Boolean
-        get() = sp.getBoolean(FAN_MADE, false)
+        get() = bool(FAN_MADE, false)
         set(v) = sp.edit { putBoolean(FAN_MADE, v) }
 
     var layoutId: String
-        get() = sp.getString(LAYOUT, "categories") ?: "categories"
+        get() = string(LAYOUT) ?: "categories"
         set(v) = sp.edit { putString(LAYOUT, v) }
 
     var haptics: Boolean
-        get() = sp.getBoolean(HAPTICS, true)
+        get() = bool(HAPTICS, true)
         set(v) = sp.edit { putBoolean(HAPTICS, v) }
 
     /** Most recently used words of a category, newest first. */
@@ -51,7 +52,12 @@ class Prefs(context: Context) {
     }
 
     private fun list(key: String): List<String> =
-        sp.getString(key, null)?.split(SEP)?.filter { it.isNotEmpty() }.orEmpty()
+        string(key)?.split(SEP)?.filter { it.isNotEmpty() }.orEmpty()
+
+    // Reads never throw: a value of the wrong type (or any storage error) gives the default.
+    private fun bool(key: String, default: Boolean) = guard("pref $key", default) { sp.getBoolean(key, default) }
+    private fun int(key: String, default: Int) = guard("pref $key", default) { sp.getInt(key, default) }
+    private fun string(key: String): String? = guard("pref $key", null) { sp.getString(key, null) }
 
     private fun putList(editor: SharedPreferences.Editor, key: String, newest: String, max: Int) {
         val updated = (listOf(newest) + list(key).filter { it != newest }).take(max)

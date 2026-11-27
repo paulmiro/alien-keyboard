@@ -1,8 +1,6 @@
 package de.paulmiro.alienkeyboard.ime.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,8 +36,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.text.style.TextAlign
+import de.paulmiro.alienkeyboard.R
+import de.paulmiro.alienkeyboard.core.message.Cell
+import de.paulmiro.alienkeyboard.util.guard
 import de.paulmiro.alienkeyboard.core.data.Lexicon
 import de.paulmiro.alienkeyboard.core.layout.KeyboardLayout
 import de.paulmiro.alienkeyboard.core.message.DisplayCell
@@ -54,21 +57,25 @@ internal data class Metrics(val keyWidth: Dp, val keyHeight: Dp, val areaHeight:
 
 @Composable
 fun KeyboardView(c: KeyboardController) {
-    val lexicon = c.lexicon ?: return
-    val layout = c.layout ?: return
     val haptics = rememberHaptics(c.config.haptics)
+    val lexicon = c.lexicon
+    val layout = c.layout
+    if (lexicon == null || layout == null) {
+        if (c.loadError) LoadError(c, haptics)
+        return
+    }
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .background(Palette.background)
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
-        val columns = c.config.keysPerRow
+        val columns = c.config.keysPerRow.coerceAtLeast(1)
         val keyWidth = maxWidth / columns
         val keyHeight = (keyWidth * 0.95f).coerceIn(30.dp, 48.dp)
         val mainKeys = layout.page(KeyboardLayout.MAIN)?.keys?.size ?: 0
         val mainRows = ceil(mainKeys / columns.toDouble()).toInt().coerceAtLeast(4)
-        val metrics = Metrics(keyWidth, keyHeight, max(keyHeight * mainRows, 232.dp), columns)
+        val metrics = Metrics(keyWidth, keyHeight, keyHeight * mainRows, columns)
         Column(Modifier.fillMaxWidth()) {
             ComposeStrip(c, lexicon, haptics)
             Box(Modifier.fillMaxWidth().height(if (c.screen == Screen.Search) metrics.areaHeight + 48.dp else metrics.areaHeight)) {
@@ -85,75 +92,87 @@ fun KeyboardView(c: KeyboardController) {
     }
 }
 
-private val StripCell = 24.dp
+/** Shown if the glyph data couldn't be loaded, so the user is never stuck on a blank keyboard. */
+@Composable
+private fun LoadError(c: KeyboardController, haptics: (Boolean) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(Palette.background).windowInsetsPadding(WindowInsets.navigationBars).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BasicText(
+            "The glyph data couldn't be loaded. Details are in the app's error log.",
+            style = TextStyle(color = Palette.stroke, fontSize = 14.sp, textAlign = TextAlign.Center),
+        )
+        Spacer(Modifier.height(12.dp))
+        IconKey(R.drawable.ms_keyboard, "Switch keyboard", haptics, Modifier.width(120.dp).height(48.dp)) { c.showKeyboardPicker() }
+    }
+}
 
-/** The message being composed, wrapped exactly as it will be sent, plus the send button. */
-@OptIn(ExperimentalFoundationApi::class)
+/** Largest size of one glyph cell in the message preview. */
+private val StripCellMax = 48.dp
+private val SendWidth = 56.dp
+private const val STRIP_MAX_LINES = 3
+
+/**
+ * The message being composed, wrapped exactly as it will be sent, plus the send button. It is one
+ * line tall and grows with the message (scrolling from [STRIP_MAX_LINES] lines on).
+ */
 @Composable
 private fun ComposeStrip(c: KeyboardController, lexicon: Lexicon, haptics: (Boolean) -> Unit) {
     val lines = c.wrappedLines
     val scroll = rememberScrollState()
-    LaunchedEffect(c.cells.size) { scroll.animateScrollTo(scroll.maxValue) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(StripCell * 3 + 12.dp)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(KeyShape)
-                .background(Palette.key)
-                .verticalScroll(scroll)
-                .padding(4.dp)
-                .semantics { contentDescription = "Message, ${c.cells.size} cells" },
-        ) {
-            if (c.cells.isEmpty()) {
-                BasicText("…", Modifier.padding(4.dp), style = TextStyle(color = Palette.faint, fontSize = 16.sp))
-            }
-            Column {
-                for (line in lines) {
-                    Row {
-                        for (cell in line) {
-                            val mod = Modifier.size(StripCell)
-                            when (cell) {
-                                is DisplayCell.Glyph -> GlyphImage(lexicon[cell.wordId]?.glyph, mod, stroke = 1.3.dp, fill = 0.78f)
-                                DisplayCell.Blank, DisplayCell.Continuation -> Box(
-                                    mod.drawBehind {
-                                        drawRoundRect(
-                                            Palette.faint,
-                                            topLeft = Offset(size.width * 0.15f, size.height * 0.15f),
-                                            size = Size(size.width * 0.7f, size.height * 0.7f),
-                                            cornerRadius = CornerRadius(3.dp.toPx()),
-                                            style = Stroke(1.dp.toPx()),
-                                        )
-                                    },
-                                )
+    LaunchedEffect(c.cells.size) { guard("scroll preview") { scroll.animateScrollTo(scroll.maxValue) } }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 2.dp)) {
+        val inner = 8.dp
+        val perLine = c.config.lineWidth.coerceAtLeast(1)
+        val cell = ((maxWidth - SendWidth - 4.dp - inner * 2) / perLine).coerceIn(12.dp, StripCellMax)
+        val height = cell * lines.size.coerceIn(1, STRIP_MAX_LINES) + inner * 2 + 4.dp
+        Row(Modifier.fillMaxWidth().height(height)) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(vertical = 2.dp) // matches the send key's inset
+                    .clip(KeyShape)
+                    .background(Palette.key)
+                    .verticalScroll(scroll)
+                    .padding(inner)
+                    .semantics { contentDescription = "Message, ${c.cells.size} cells" },
+            ) {
+                Column {
+                    for (line in lines) {
+                        Row {
+                            for (cell0 in line) {
+                                val mod = Modifier.size(cell)
+                                when (cell0) {
+                                    is DisplayCell.Glyph -> GlyphImage(lexicon[cell0.wordId]?.glyph, mod, stroke = 1.8.dp, fill = 0.78f)
+                                    DisplayCell.Blank, DisplayCell.Continuation -> Box(
+                                        mod.drawBehind {
+                                            drawRoundRect(
+                                                Palette.faint,
+                                                topLeft = Offset(size.width * 0.15f, size.height * 0.15f),
+                                                size = Size(size.width * 0.7f, size.height * 0.7f),
+                                                cornerRadius = CornerRadius(4.dp.toPx()),
+                                                style = Stroke(1.dp.toPx()),
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        Spacer(Modifier.width(6.dp))
-        val enabled = c.cells.isNotEmpty()
-        Box(
-            Modifier
-                .width(64.dp)
-                .fillMaxHeight()
-                .clip(KeyShape)
-                .background(if (enabled) Palette.accent else Palette.keyControl)
-                .combinedClickable(
-                    onClick = { haptics(false); c.send() },
-                    onLongClick = { haptics(true); c.sendAsText() },
-                )
-                .semantics { contentDescription = "Send as image. Long press: insert as Xingyu text" },
-            contentAlignment = Alignment.Center,
-        ) {
-            BasicText("➤", style = TextStyle(color = if (enabled) Palette.background else Palette.faint, fontSize = 26.sp))
+            Spacer(Modifier.width(4.dp))
+            val enabled = c.cells.any { it is Cell.Glyph }
+            IconKey(
+                R.drawable.ms_send, "Send as image. Long press: insert as Xingyu text", haptics,
+                Modifier.width(SendWidth).fillMaxHeight(),
+                background = if (enabled) Palette.accent else Palette.keyControl,
+                color = if (enabled) Palette.background else Palette.faint,
+                iconSize = 26.dp,
+                onLongClick = { c.sendAsText() },
+            ) { c.send() }
         }
     }
 }
@@ -161,18 +180,27 @@ private fun ComposeStrip(c: KeyboardController, lexicon: Lexicon, haptics: (Bool
 @Composable
 private fun ControlRow(c: KeyboardController, haptics: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 2.dp, vertical = 2.dp)) {
-        TextKey("🌐", "Switch keyboard", haptics, Modifier.weight(1f).fillMaxHeight(), fontSize = 16.sp,
-            onLongClick = { c.showKeyboardPicker() }) { c.switchKeyboard() }
         val onMain = c.screen == Screen.Main
-        TextKey(if (onMain) "123" else "◀", if (onMain) "Numbers" else "Back", haptics, Modifier.weight(1.2f).fillMaxHeight(), fontSize = 15.sp) {
+        IconKey(if (onMain) R.drawable.ms_numbers else R.drawable.ms_arrow_back, if (onMain) "Numbers" else "Back", haptics,
+            Modifier.weight(1.4f).fillMaxHeight(), iconSize = if (onMain) 34.dp else 22.dp) {
             if (onMain) c.show(Screen.Numbers) else c.back()
         }
         if (c.config.spoiler.searchAvailable) {
-            TextKey("🔍", "Search", haptics, Modifier.weight(1f).fillMaxHeight(), fontSize = 16.sp) { c.show(Screen.Search) }
+            IconKey(R.drawable.ms_search, "Search", haptics, Modifier.weight(1.2f).fillMaxHeight()) { c.show(Screen.Search) }
         }
-        TextKey("␣", "Blank cell", haptics, Modifier.weight(3.5f).fillMaxHeight()) { c.space() }
-        TextKey("↵", "New line", haptics, Modifier.weight(1.2f).fillMaxHeight()) { c.enter() }
-        RepeatKey("⌫", "Backspace", haptics, Modifier.weight(1.4f).fillMaxHeight()) { c.backspace() }
+        // Like other keyboards: long-press the space bar to switch keyboards.
+        Box(
+            Modifier
+                .weight(4.5f)
+                .fillMaxHeight()
+                .padding(2.dp)
+                .clip(KeyShape)
+                .background(Palette.keyControl)
+                .safeClickable("space", haptics, onLongClick = { c.showKeyboardPicker() }) { c.space() }
+                .semantics { contentDescription = "Blank cell. Long press: switch keyboard"; role = Role.Button },
+        )
+        IconKey(R.drawable.ms_keyboard_return, "New line", haptics, Modifier.weight(1.4f).fillMaxHeight()) { c.enter() }
+        RepeatKey(R.drawable.ms_backspace, "Backspace", haptics, Modifier.weight(1.4f).fillMaxHeight()) { c.backspace() }
     }
 }
 

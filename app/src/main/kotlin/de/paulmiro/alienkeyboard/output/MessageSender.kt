@@ -15,6 +15,7 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
 import de.paulmiro.alienkeyboard.core.data.Lexicon
 import de.paulmiro.alienkeyboard.core.message.Cell
+import de.paulmiro.alienkeyboard.util.guard
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -30,18 +31,20 @@ class MessageSender(private val context: Context) {
      * otherwise copies it to the clipboard.
      */
     fun sendImage(bitmap: Bitmap, ic: InputConnection?, editorInfo: EditorInfo?): Result {
-        cleanUp()
-        val uri = try {
-            writePng(bitmap)
-        } catch (e: Exception) {
-            return Result.FAILED
+        guard("clean up images") { cleanUp() }
+        val uri = guard("write image", null) { writePng(bitmap) } ?: return Result.FAILED
+        // The target app can reject the content or go away meanwhile; then fall back to the clipboard.
+        val inserted = guard("commit content", false) {
+            if (ic != null && editorInfo != null && acceptsPng(editorInfo)) {
+                val info = InputContentInfoCompat(uri, ClipDescription(DESCRIPTION, arrayOf(PNG)), null)
+                val flags = if (Build.VERSION.SDK_INT >= 25) InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION else 0
+                InputConnectionCompat.commitContent(ic, editorInfo, info, flags, null)
+            } else {
+                false
+            }
         }
-        if (ic != null && editorInfo != null && acceptsPng(editorInfo)) {
-            val info = InputContentInfoCompat(uri, ClipDescription(DESCRIPTION, arrayOf(PNG)), null)
-            val flags = if (Build.VERSION.SDK_INT >= 25) InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION else 0
-            if (InputConnectionCompat.commitContent(ic, editorInfo, info, flags, null)) return Result.INSERTED
-        }
-        return copyToClipboard(uri)
+        if (inserted) return Result.INSERTED
+        return guard("copy to clipboard", Result.FAILED) { copyToClipboard(uri) }
     }
 
     private fun acceptsPng(editorInfo: EditorInfo): Boolean =

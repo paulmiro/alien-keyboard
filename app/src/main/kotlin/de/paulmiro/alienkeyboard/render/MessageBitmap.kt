@@ -14,12 +14,18 @@ object MessageBitmap {
     private const val STROKE = 5f
     private const val MARGIN = 36f
 
+    /** Upper bound for the image size; very long messages are drawn smaller to stay within it. */
+    private const val MAX_PIXELS = 16_000_000f
+
     fun render(lines: List<List<DisplayCell>>, lexicon: Lexicon): Bitmap {
-        val columns = lines.maxOf { it.size }.coerceAtLeast(1)
-        val w = (MARGIN * 2 + columns * CELL).toInt()
-        val h = (MARGIN * 2 + lines.size * CELL).toInt()
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val columns = (lines.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
+        val rows = lines.size.coerceAtLeast(1)
+        val fullW = MARGIN * 2 + columns * CELL
+        val fullH = MARGIN * 2 + rows * CELL
+        val scale = minOf(1f, kotlin.math.sqrt(MAX_PIXELS / (fullW * fullH)))
+        val bmp = Bitmap.createBitmap((fullW * scale).toInt().coerceAtLeast(1), (fullH * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
+        canvas.scale(scale, scale)
         canvas.drawColor(Palette.BACKGROUND_ARGB)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Palette.STROKE_ARGB

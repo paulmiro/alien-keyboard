@@ -37,6 +37,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import de.paulmiro.alienkeyboard.R
+import de.paulmiro.alienkeyboard.util.guard
 import de.paulmiro.alienkeyboard.core.data.Lexicon
 import de.paulmiro.alienkeyboard.core.data.Word
 import de.paulmiro.alienkeyboard.core.layout.KeyboardLayout
@@ -63,11 +65,12 @@ internal fun CategoryPanel(c: KeyboardController, lexicon: Lexicon, id: String, 
     val category = lexicon.category(id) ?: return
     val spoiler = c.config.spoiler
     var preview by remember(id) { mutableStateOf<Word?>(null) }
-    val recents = c.categoryRecents.mapNotNull { lexicon[it] }.take(m.columns - 2)
+    val recents = c.categoryRecents.mapNotNull { lexicon[it] }.distinctBy { it.id }.take((m.columns - 2).coerceAtLeast(0))
+    val words = remember(category) { category.words.distinctBy { it.id } }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(m.keyHeight), verticalAlignment = Alignment.CenterVertically) {
-                TextKey("◀", "Back", haptics, Modifier.width(m.keyWidth * 1.5f).fillMaxHeight()) { c.back() }
+                IconKey(R.drawable.ms_arrow_back, "Back", haptics, Modifier.width(m.keyWidth * 1.5f).fillMaxHeight()) { c.back() }
                 GlyphImage(category.glyphWord?.glyph, Modifier.width(m.keyWidth).fillMaxHeight(), color = Palette.accent)
                 spoiler.categoryLabel(category)?.let {
                     BasicText(it, Modifier.padding(start = 4.dp), style = TextStyle(color = Palette.dim, fontSize = 13.sp))
@@ -83,9 +86,9 @@ internal fun CategoryPanel(c: KeyboardController, lexicon: Lexicon, id: String, 
                 }
             }
             LazyVerticalGrid(GridCells.Fixed(m.columns), Modifier.fillMaxSize()) {
-                itemsIndexed(category.words, key = { _, w -> w.id }) { i, w ->
+                itemsIndexed(words, key = { _, w -> w.id }) { i, w ->
                     GlyphKey(
-                        w.glyph, spoiler.describe(w, i, category.words.size), haptics,
+                        w.glyph, spoiler.describe(w, i, words.size), haptics,
                         Modifier.height(m.keyHeight),
                         background = if (i == 0) Palette.keyControl else Palette.key,
                         onLongClick = { preview = w },
@@ -101,7 +104,7 @@ internal fun CategoryPanel(c: KeyboardController, lexicon: Lexicon, id: String, 
 @Composable
 private fun Preview(word: Word, label: String?, meaning: String?, onDismiss: () -> Unit) {
     Box(
-        Modifier.fillMaxSize().background(Palette.background.copy(alpha = 0.92f)).clickable(onClick = onDismiss),
+        Modifier.fillMaxSize().background(Palette.background.copy(alpha = 0.92f)).clickable { guard("close preview") { onDismiss() } },
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -155,7 +158,7 @@ internal fun DecimalPage(c: KeyboardController, lexicon: Lexicon, haptics: (Bool
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicText(c.decimalInput.ifEmpty { "0–${Base7.MAX_SUPPORTED}" }, Modifier.width(72.dp),
                 style = TextStyle(color = if (c.decimalInput.isEmpty()) Palette.faint else Palette.stroke, fontSize = 18.sp))
-            BasicText("→", style = TextStyle(color = Palette.dim, fontSize = 16.sp))
+            Symbol(R.drawable.ms_arrow_forward, Palette.dim, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             when {
                 words != null -> words.forEach { GlyphImage(lexicon[it]?.glyph, Modifier.size(36.dp)) }
@@ -168,8 +171,8 @@ internal fun DecimalPage(c: KeyboardController, lexicon: Lexicon, haptics: (Bool
                 for (ch in r) {
                     val mod = Modifier.weight(1f).fillMaxHeight()
                     when (ch) {
-                        '⌫' -> RepeatKey("⌫", "Backspace", haptics, mod) { c.decimalBackspace() }
-                        '✓' -> TextKey("✓", "Insert number", haptics, mod, background = if (words != null) Palette.accent else Palette.keyControl,
+                        '⌫' -> RepeatKey(R.drawable.ms_backspace, "Backspace", haptics, mod) { c.decimalBackspace() }
+                        '✓' -> IconKey(R.drawable.ms_check, "Insert number", haptics, mod, background = if (words != null) Palette.accent else Palette.keyControl,
                             color = if (words != null) Palette.background else Palette.faint) { c.decimalConfirm() }
                         else -> TextKey("$ch", "$ch", haptics, mod, background = Palette.key) { c.decimalType(ch) }
                     }
@@ -186,7 +189,8 @@ internal fun SearchPage(c: KeyboardController, lexicon: Lexicon, haptics: (Boole
     val results = c.searchResults()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText("🔍 ", style = TextStyle(color = Palette.dim, fontSize = 14.sp))
+            Symbol(R.drawable.ms_search, Palette.dim, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
             BasicText(
                 c.searchQuery.ifEmpty { "search in English" } + if (c.searchQuery.isNotEmpty()) "▏" else "",
                 Modifier.weight(1f),
@@ -195,11 +199,11 @@ internal fun SearchPage(c: KeyboardController, lexicon: Lexicon, haptics: (Boole
             )
         }
         LazyRow(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 4.dp)) {
-            items(results, key = { it.id }) { w ->
+            items(results.distinctBy { it.id }, key = { it.id }) { w ->
                 LabeledGlyph(
                     w, spoiler.label(w),
                     Modifier.width(56.dp).fillMaxHeight().padding(2.dp).clip(KeyShape).background(Palette.key)
-                        .clickable { haptics(false); c.pickSearchResult(w.id) }
+                        .clickable { guard("pick search result") { haptics(false); c.pickSearchResult(w.id) } }
                         .padding(2.dp)
                         .semantics { contentDescription = spoiler.describe(w, 0, 1) },
                 )
@@ -210,7 +214,7 @@ internal fun SearchPage(c: KeyboardController, lexicon: Lexicon, haptics: (Boole
             rows.forEachIndexed { r, letters ->
                 Row(Modifier.fillMaxWidth().weight(1f)) {
                     if (r == 1) Spacer(Modifier.weight(0.5f))
-                    if (r == 2) TextKey(if (c.shift) "⇧" else "⇧", "Shift", haptics, Modifier.weight(1.5f).fillMaxHeight(),
+                    if (r == 2) IconKey(if (c.shift) R.drawable.ms_shift_on else R.drawable.ms_shift, "Shift", haptics, Modifier.weight(1.5f).fillMaxHeight(),
                         background = if (c.shift) Palette.keyPressed else Palette.keyControl) { c.toggleShift() }
                     for (ch in letters) {
                         val shown = if (c.shift) ch.uppercaseChar() else ch
@@ -219,13 +223,13 @@ internal fun SearchPage(c: KeyboardController, lexicon: Lexicon, haptics: (Boole
                         }
                     }
                     if (r == 1) Spacer(Modifier.weight(0.5f))
-                    if (r == 2) RepeatKey("⌫", "Backspace", haptics, Modifier.weight(1.5f).fillMaxHeight()) { c.searchBackspace() }
+                    if (r == 2) RepeatKey(R.drawable.ms_backspace, "Backspace", haptics, Modifier.weight(1.5f).fillMaxHeight()) { c.searchBackspace() }
                 }
             }
             Row(Modifier.fillMaxWidth().weight(1f)) {
-                TextKey("◀", "Back to glyphs", haptics, Modifier.weight(1.5f).fillMaxHeight(), fontSize = 15.sp) { c.back() }
-                TextKey("space", "Space", haptics, Modifier.weight(5f).fillMaxHeight(), fontSize = 13.sp) { c.searchType(' ') }
-                TextKey("↵", "Insert first result", haptics, Modifier.weight(1.5f).fillMaxHeight(),
+                IconKey(R.drawable.ms_arrow_back, "Back to glyphs", haptics, Modifier.weight(1.5f).fillMaxHeight()) { c.back() }
+                TextKey("", "Space", haptics, Modifier.weight(5f).fillMaxHeight()) { c.searchType(' ') }
+                IconKey(R.drawable.ms_keyboard_return, "Insert first result", haptics, Modifier.weight(1.5f).fillMaxHeight(),
                     background = if (results.isNotEmpty()) Palette.accent else Palette.keyControl,
                     color = if (results.isNotEmpty()) Palette.background else Palette.faint) { c.pickFirstSearchResult() }
             }

@@ -1,6 +1,15 @@
 package de.paulmiro.alienkeyboard.settings
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import de.paulmiro.alienkeyboard.util.ErrorLog
+import de.paulmiro.alienkeyboard.util.guard
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -77,14 +86,28 @@ class SettingsActivity : ComponentActivity() {
 
     private fun imeId() = "$packageName/${AlienImeService::class.java.name}"
 
-    fun isEnabled(): Boolean = getSystemService(InputMethodManager::class.java)
-        ?.enabledInputMethodList?.any { it.id == imeId() } == true
+    fun isEnabled(): Boolean = guard("check enabled", false) {
+        getSystemService(InputMethodManager::class.java)?.enabledInputMethodList?.any { it.id == imeId() } == true
+    }
 
-    fun isSelected(): Boolean =
+    fun isSelected(): Boolean = guard("check selected", false) {
         Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) == imeId()
+    }
 
-    fun openImeSettings() = startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-    fun showPicker() = getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+    fun openImeSettings() = guard("open input settings") {
+        try {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        } catch (e: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    fun showPicker() = guard("show picker") { getSystemService(InputMethodManager::class.java)?.showInputMethodPicker() }
+
+    private fun copyToClipboard(text: String) = guard("copy error log") {
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Alien Keyboard error log", text))
+        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+    }
 
     @Composable
     private fun SettingsScreen(prefs: Prefs) {
@@ -122,8 +145,9 @@ class SettingsActivity : ComponentActivity() {
                 label = { Text("Try it here") }, minLines = 2,
             )
             Text(
-                "Tap a key to open its group, long-press to type the key's own glyph. ➤ sends the message as one " +
-                    "image; long-press ➤ to insert it as Xingyu font text instead.",
+                "Tap a key to open its group, long-press to type the key's own glyph. The send button sends the " +
+                    "message as one image; long-press it to insert the message as Xingyu font text instead. " +
+                    "Long-press the space bar to switch keyboards.",
                 style = MaterialTheme.typography.bodySmall,
             )
 
@@ -168,13 +192,34 @@ class SettingsActivity : ComponentActivity() {
                 "Also offer the glyphs that the Xingyu fan font added (they are not in the game).",
                 fanMade,
             ) { fanMade = it; prefs.includeFanMade = it }
-            OutlinedButton(onClick = { prefs.clearHistory() }) { Text("Clear recently used") }
+            OutlinedButton(onClick = { guard("clear history") { prefs.clearHistory() } }) { Text("Clear recently used") }
+
+            Section("Error log")
+            var errors by remember(tick) { mutableStateOf(ErrorLog.read(this@SettingsActivity)) }
+            if (errors.isEmpty()) {
+                Text("No errors recorded.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                Text(
+                    "The keyboard recorded errors (including crashes). Copy the log to report them. It stays on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    errors.takeLast(4_000),
+                    Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { copyToClipboard(errors) }) { Text("Copy") }
+                    OutlinedButton(onClick = { ErrorLog.clear(this@SettingsActivity); errors = "" }) { Text("Clear") }
+                }
+            }
 
             Section("About")
-            val lex = remember { LexiconStore.get(this@SettingsActivity, true) }
+            val lex = remember { guard("load glyph data", null) { LexiconStore.get(this@SettingsActivity, true) } }
+            val data = if (lex == null) "couldn't be loaded (see error log)" else
+                "${lex.words.size} glyphs from the Xingyu fan font (github.com/windlandneko/xingyu, commit ${lex.sourceVersion})"
             Text(
-                "Version ${BuildConfig.VERSION_NAME}. Glyph data: ${lex.words.size} glyphs from the Xingyu fan font " +
-                    "(github.com/windlandneko/xingyu, commit ${lex.sourceVersion}), extracted from Message From Aliens " +
+                "Version ${BuildConfig.VERSION_NAME}. Glyph data: $data, extracted from Message From Aliens " +
                     "by Artless Games. Glyph designs © Artless Games. Unofficial fan project, personal use only.",
                 style = MaterialTheme.typography.bodySmall,
             )

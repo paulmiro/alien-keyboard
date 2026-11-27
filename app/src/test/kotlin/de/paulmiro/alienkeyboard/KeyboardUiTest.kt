@@ -50,7 +50,6 @@ class KeyboardUiTest {
         override fun enterInField() {}
         override fun send(cells: List<Cell>, lines: List<List<DisplayCell>>, lexicon: Lexicon) { sent += cells }
         override fun sendAsText(cells: List<Cell>, lexicon: Lexicon) { sent += cells }
-        override fun switchKeyboard() {}
         override fun showKeyboardPicker() {}
     }
 
@@ -186,5 +185,23 @@ class KeyboardUiTest {
         /** UI words that happen to also be word IDs. */
         private val UI_WORDS = setOf("glyph", "of", "back", "message", "cells", "switch", "keyboard", "numbers", "blank", "cell",
             "new", "line", "backspace", "send", "as", "image", "long", "press", "insert", "xingyu", "text")
+    }
+
+    @Test fun errorsAreRecordedNotThrown() {
+        de.paulmiro.alienkeyboard.util.ErrorLog.init(context)
+        de.paulmiro.alienkeyboard.util.ErrorLog.clear(context)
+        val r = de.paulmiro.alienkeyboard.util.guard("test", 7) { error("boom") }
+        assertEquals(7, r)
+        assertTrue("boom" in de.paulmiro.alienkeyboard.util.ErrorLog.read(context))
+
+        // Robust against odd input.
+        MessageBitmap.render(emptyList(), lexicon).recycle()
+        val c = controller(spoilers = false)
+        c.openCategory("no-such-category")
+        assertEquals(Screen.Main, c.screen)
+        c.insert("no-such-word")
+        assertTrue(c.cells.isEmpty())
+        c.decimalType('x')
+        assertEquals("", c.decimalInput)
     }
 }

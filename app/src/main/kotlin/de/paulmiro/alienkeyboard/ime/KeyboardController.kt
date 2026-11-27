@@ -15,6 +15,7 @@ import de.paulmiro.alienkeyboard.core.numbers.Base7
 import de.paulmiro.alienkeyboard.core.search.SearchIndex
 import de.paulmiro.alienkeyboard.core.spoiler.SpoilerPolicy
 import de.paulmiro.alienkeyboard.settings.Prefs
+import de.paulmiro.alienkeyboard.util.guard
 
 /** What the key area shows. */
 sealed interface Screen {
@@ -45,7 +46,6 @@ class KeyboardController(private val prefs: Prefs, private val host: Host) {
         fun enterInField()
         fun send(cells: List<Cell>, lines: List<List<DisplayCell>>, lexicon: Lexicon)
         fun sendAsText(cells: List<Cell>, lexicon: Lexicon)
-        fun switchKeyboard()
         fun showKeyboardPicker()
     }
 
@@ -68,18 +68,30 @@ class KeyboardController(private val prefs: Prefs, private val host: Host) {
 
     private var searchIndex: SearchIndex? = null
 
+    /** True when the glyph data couldn't be loaded; the UI then offers switching keyboards. */
+    var loadError by mutableStateOf(false)
+        private set
+
+    fun loadFailed() { if (lexicon == null) loadError = true }
+
     /** Category recents, re-read when a panel opens. */
     var categoryRecents by mutableStateOf<List<String>>(emptyList())
         private set
 
     fun load(lexicon: Lexicon, config: KeyboardConfig) {
-        if (this.lexicon !== lexicon) {
+        loadError = false
+        if (this.lexicon !== lexicon || layoutId != prefs.layoutId) {
             this.lexicon = lexicon
-            layout = Layouts.byId(prefs.layoutId).build(lexicon)
+            layoutId = prefs.layoutId
+            layout = guard("build layout", null) { Layouts.byId(layoutId).build(lexicon) }
+                ?: guard("build default layout", null) { Layouts.all.first().build(lexicon) }
             searchIndex = null
             cells.removeAll { it is Cell.Glyph && lexicon[it.wordId] == null }
         }
         this.config = config
+        // A category can disappear (e.g. fan-made glyphs turned off).
+        val open = screen as? Screen.Category
+        if (open != null && lexicon.category(open.id) == null) screen = Screen.Main
         // Leaving spoiler mode hides spoiler-only screens and forgets their input.
         if (!config.spoiler.enabled && (screen == Screen.Search || screen == Screen.Decimal)) {
             screen = Screen.Main
@@ -88,7 +100,10 @@ class KeyboardController(private val prefs: Prefs, private val host: Host) {
         }
     }
 
-    val wrappedLines: List<List<DisplayCell>> get() = Wrapper.wrap(cells, config.lineWidth)
+    private var layoutId: String? = null
+
+    val wrappedLines: List<List<DisplayCell>>
+        get() = guard("wrap", listOf(emptyList())) { Wrapper.wrap(cells.toList(), config.lineWidth.coerceAtLeast(1)) }
 
     // --- keys ---
 
@@ -103,11 +118,12 @@ class KeyboardController(private val prefs: Prefs, private val host: Host) {
     fun insert(wordId: String, fromCategory: String? = (screen as? Screen.Category)?.id) {
         if (lexicon?.get(wordId) == null) return
         cells += Cell.Glyph(wordId)
-        prefs.recordUse(wordId, fromCategory)
+        guard("record use") { prefs.recordUse(wordId, fromCategory) }
     }
 
     fun openCategory(id: String) {
-        categoryRecents = prefs.recents(id).filter { lexicon?.get(it) != null }
+        if (lexicon?.category(id) == null) return
+        categoryRecents = guard("recents", emptyList()) { prefs.recents(id) }.filter { lexicon?.get(it) != null }
         screen = Screen.Category(id)
     }
 
@@ -154,7 +170,6 @@ class KeyboardController(private val prefs: Prefs, private val host: Host) {
         screen = Screen.Main
     }
 
-    fun switchKeyboard() = host.switchKeyboard()
     fun showKeyboardPicker() = host.showKeyboardPicker()
 
     // --- search (spoiler mode only) ---
@@ -162,11 +177,14 @@ class KeyboardController(private val prefs: Prefs, private val host: Host) {
     fun searchResults(): List<de.paulmiro.alienkeyboard.core.data.Word> {
         if (!config.spoiler.searchAvailable) return emptyList()
         val lex = lexicon ?: return emptyList()
-        val idx = searchIndex ?: SearchIndex(lex.words).also { searchIndex = it }
-        return idx.query(searchQuery, prefs.recentAll())
+        return guard("search", emptyList()) {
+            val idx = searchIndex ?: SearchIndex(lex.words).also { searchIndex = it }
+            idx.query(searchQuery, guard("recents", emptyList()) { prefs.recentAll() })
+        }
     }
 
     fun searchType(c: Char) {
+        if (searchQuery.length >= 40) return
         searchQuery += if (shift) c.uppercaseChar() else c
         shift = false
     }
@@ -189,9 +207,10 @@ class KeyboardController(private val prefs: Prefs, private val host: Host) {
     // --- decimal numbers (spoiler mode only) ---
 
     val decimalValue: Long? get() = decimalInput.toLongOrNull()
-    val decimalWords: List<String>? get() = decimalValue?.let { Base7.words(it) }
+    val decimalWords: List<String>? get() = decimalValue?.let { v -> guard("base 7", null) { Base7.words(v) } }
 
     fun decimalType(d: Char) {
+        if (d !in '0'..'9') return
         if (decimalInput.length < 6) decimalInput = (decimalInput + d).trimStart('0').ifEmpty { "0" }
     }
 
