@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
@@ -52,6 +55,21 @@ import de.paulmiro.alienkeyboard.render.GlyphImage
 import de.paulmiro.alienkeyboard.render.Palette
 import kotlin.math.ceil
 
+/**
+ * Keeps the keys clear of the navigation bar. With gesture navigation the system reports only the
+ * height of the gesture handle, but draws its back and keyboard-switch buttons in a taller strip
+ * (48dp) at the bottom of the keyboard, so the bottom padding is at least that tall.
+ */
+@Composable
+private fun Modifier.navigationBarPadding(): Modifier {
+    val insets = WindowInsets.navigationBars
+    val bottom = with(LocalDensity.current) { insets.getBottom(this).toDp() }
+    return windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))
+        .padding(bottom = if (bottom > 0.dp) maxOf(bottom, NavButtonsHeight) else 0.dp)
+}
+
+private val NavButtonsHeight = 48.dp
+
 /** Sizes shared by all screens, so the keyboard height doesn't jump between them. */
 internal data class Metrics(val keyWidth: Dp, val keyHeight: Dp, val areaHeight: Dp, val columns: Int)
 
@@ -68,7 +86,7 @@ fun KeyboardView(c: KeyboardController) {
         Modifier
             .fillMaxWidth()
             .background(Palette.background)
-            .windowInsetsPadding(WindowInsets.navigationBars),
+            .navigationBarPadding(),
     ) {
         val columns = c.config.keysPerRow.coerceAtLeast(1)
         val keyWidth = maxWidth / columns
@@ -96,7 +114,7 @@ fun KeyboardView(c: KeyboardController) {
 @Composable
 private fun LoadError(c: KeyboardController, haptics: (Boolean) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(Palette.background).windowInsetsPadding(WindowInsets.navigationBars).padding(16.dp),
+        Modifier.fillMaxWidth().background(Palette.background).navigationBarPadding().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BasicText(
