@@ -24,5 +24,6 @@ repository secrets `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PASSWORD`,
   `SpoilerPolicy` (spoiler mode, off by default). The UI tests enforce this.
 - Never bundle images of the game's glyphs; only the abstract stroke data from the Xingyu
   submodule (`third_party/xingyu`). Update it with `./gradlew updateXingyu`.
+- Developer docs live in `docs/`; the README is for users only.
 - Build needs the Android SDK (`local.properties` → `sdk.dir`). Tests:
   `./gradlew :core:test :app:testDebugUnitTest`.
